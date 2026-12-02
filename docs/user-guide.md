@@ -82,6 +82,8 @@ API Documentation (`html`, `chm`, `md`, `json`, `hmxp`, `mkdocs`, `docusaurus`, 
 
 Comments belong to the declaration immediately below them. The Delphi parser supplies the declaration kind, signature, parameters and source position. Inspector follows the source caret; Explorer lets you select a declaration in the current unit tree. Unit comments are supported as well as type and member comments.
 
+Method extraction preserves the source's line endings and Unicode text. Include files remain separate dependencies: a method containing an include retains its directive in the extracted source, while the AI context also captures the include text. A method defined in another file is not sliced from the main unit's buffer. Save or reload changed dependencies before reviewing generated documentation.
+
 The editor updates the IDE source buffer after a short pause. **Applied** means the plugin accepted the update into that buffer; save the Delphi file normally to persist it to disk. Use the IDE's source Undo/Redo to undo accepted changes.
 
 An edit is associated with its file, declaration, session and source revision. If source changes underneath an operation, the plugin rejects a stale write instead of applying it to another declaration. Reload the source and review the draft again. A preview is not an accepted edit: use **Apply changes** only after checking it.

@@ -9,6 +9,7 @@ type
     [Test] procedure FieldsAndConstructors;
     [Test] procedure DirectiveAfterUnterminatedAssignment;
     [Test] procedure RealLiteralWithoutFractionDigits;
+    [Test] procedure PhysicalMethodRanges;
   end;
 implementation
 uses System.SysUtils, XmlDoc.Parser, XmlDoc.Consts;
@@ -77,6 +78,26 @@ begin
    'function Tolerance:Single; begin Result:=5. end; end.','DecimalCase.pas');Count:=0;
   for var Element in P.GetAllElements do if Element.Name='Tolerance' then Inc(Count);
   Assert.AreEqual(2,Count);
+ finally P.Free;end;
+end;
+procedure TTestDocASTCompatibility.PhysicalMethodRanges;
+var P:TDocParser;Expected,Code,Reason,Source,BreakText:string;Count,Style:Integer;
+begin
+ P:=TDocParser.Create;
+ try
+  for Style:=0 to 2 do begin
+   case Style of 0:BreakText:=#13#10;1:BreakText:=#10;else BreakText:=#13;end;
+   Expected:='procedure Run;'+BreakText+'begin'+BreakText+
+    '  WriteLn(''Unicode '+#$D83D+#$DE00+''');'+BreakText+'end;';
+   Source:='unit RangeCase;'+BreakText+'interface procedure Run;'+BreakText+
+    'implementation'+BreakText+Expected+BreakText+'end.';
+   P.ParseSource(Source,'RangeCase.pas');Count:=0;
+   for var E in P.GetAllElements do if (E.Name='Run') and (E.SourceSection='interface') then begin
+    Inc(Count);Assert.IsTrue(P.MethodSource(E,Code,Reason),Reason);
+    Assert.AreEqual(Expected,Code);
+   end;
+   Assert.AreEqual(1,Count);
+  end;
  finally P.Free;end;
 end;
 initialization

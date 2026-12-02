@@ -13,6 +13,7 @@ uses
   DelphiAST,
   DelphiAST.Classes,
   DelphiAST.Consts,
+  DelphiAST.Source,
   XmlDoc.Consts;
 
 type
@@ -484,7 +485,7 @@ begin
     // expressions intact so the lexer reports them instead of guessing a branch.
     Source:=PrepareSource(Source,FileName);
     Stream:=TStringStream.Create(Source,TEncoding.UTF8);
-    try Result:=Builder.Run(Stream);
+    try Result:=Builder.Run(Stream,FileName);
     except on E:Exception do raise Exception.CreateFmt('Cannot resolve DECLARED in %s: %s',[FileName,E.Message]);end;
     FLoaded.Add(Key,Result);
   finally Stream.Free;Builder.Free;FLoading.Remove(Key);end;
@@ -1060,7 +1061,11 @@ var Selected,Match,Body,Parent:TSyntaxNode;Info:TCodeElementInfo;Count,SelectedC
  begin
   Result:=1;L:=1;I:=1;
   while (I<=Length(FCachedSource)) and (L<Line) do begin
-   if FCachedSource[I]=#10 then begin Inc(L);Result:=I+1;end;Inc(I);
+   if FCachedSource[I]=#13 then begin
+    if (I<Length(FCachedSource)) and (FCachedSource[I+1]=#10) then Inc(I);
+    Inc(L);Result:=I+1;
+   end else if FCachedSource[I]=#10 then begin Inc(L);Result:=I+1;end;
+   Inc(I);
   end;
   if L<>Line then Exit(0);Inc(Result,Col-1);
   if (Col<1) or (Result>Length(FCachedSource)+1) then Result:=0;
@@ -1090,8 +1095,19 @@ begin
     ((Body.FileName<>'') and not SameText(Body.FileName,FSourceFileName)) then begin
   Reason:='Implementation is in an include file; open that source explicitly';Exit;
  end;
- StartPos:=Offset(Match.Line,Match.Col);
- EndPos:=Offset(TCompoundSyntaxNode(Body).EndLine,TCompoundSyntaxNode(Body).EndCol);
+ // New DelphiAST ranges are physical UTF-16 offsets, including the trailing
+ // semicolon. Never join segments from an include into the main-file snapshot.
+ var Spans:=Match.SourceSpans;
+ if (Length(Spans)=1) and (Match.SourceRangeKind=srExact) and
+    SameText(Spans[0].FileName,FSourceFileName) then begin
+  StartPos:=Spans[0].StartOffset+1;
+  EndPos:=Spans[0].EndOffset+1;
+ end else begin
+  // Include expansions have several physical segments. Keep the established
+  // main-file boundaries and directive text; capture dependencies separately.
+  StartPos:=Offset(Match.Line,Match.Col);
+  EndPos:=Offset(TCompoundSyntaxNode(Body).EndLine,TCompoundSyntaxNode(Body).EndCol);
+ end;
  if (StartPos<1) or (EndPos<=StartPos) then begin Reason:='Invalid implementation source range';Exit;end;
  if (EndPos<=Length(FCachedSource)) and (FCachedSource[EndPos]=';') then Inc(EndPos);
  Code:=Copy(FCachedSource,StartPos,EndPos-StartPos).TrimRight;
@@ -1610,11 +1626,7 @@ begin
   FCachedSource := ASource;
   FCachedHash := LHash;
   FDependencyFiles:=nil;FDependencyProbes:=nil;FDependencySnapshots:=nil;
-  FSourceLines := ASource.Split([#10]);
-
-  // 줄 끝의 #13 제거
-  // Split([#10])은 #13#10에서 #13을 남김
-  // 별도 정리 불필요: Trim으로 처리됨 (ExtractDocComment에서)
+  FSourceLines := TRegEx.Split(ASource, '\r\n|\r|\n');
 
   FPasDocText:='';
   Session:=TDeclarationSession.Create(FSearchPaths,FSourceFiles,FDefines,FSnapshots,FPlatform);
@@ -1639,7 +1651,7 @@ begin
     FBuilder.Lexer.Lexer.IncludeHandler:=TResolutionIncludes.Create(Session,AFileName);
     try
       try
-        FRootNode := FBuilder.Run(LStream);
+        FRootNode := FBuilder.Run(LStream,AFileName);
       except on E:Exception do begin
         // 파싱 실패 시 이전 캐시 무효화
         FCachedHash := '';

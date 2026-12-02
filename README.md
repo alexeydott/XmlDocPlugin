@@ -391,7 +391,8 @@ Inspector and Explorer display a diagnostic instead of stale documentation;
 batch generation and coverage analysis stop with the failing source filename.
 Qualified `DECLARED(Type.Member)` expressions are not supported by Delphi and are rejected by the
 conditional-expression grammar and are reported as errors. Existing
-DelphiAST `$IFOPT` limitations still apply.
+Conditional expressions are evaluated using the parser's configured target.
+Unsupported or unknown conditions remain diagnostics rather than guessed branches.
 
 ## Tech Stack
 
@@ -403,6 +404,10 @@ git submodule update --init --recursive
 ```
 
 For a new checkout, use `git clone --recurse-submodules`.
+The pinned parser provides bounded include expansion, physical UTF-16 source
+ranges and fixes for contextual type names and empty record initializers.
+Method context extraction uses physical ranges while keeping include text as a
+separate dependency. FPC syntax extensions are not enabled by the plugin.
 Parser changes, attribution and cross-compiler/fuzz test instructions are in
 [DelphiAST UPSTREAM.md](https://github.com/alexeydott/DelphiAST/blob/master/UPSTREAM.md).
 
