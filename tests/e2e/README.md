@@ -46,3 +46,12 @@ For native Help Insight illustrations, use `Test-HelpInsight.ps1 -Illustration`
 with `DocumentationHints.dpr` and `-InitialSymbol TTextFormatter.NormalizeText`
 in each theme. Save the actual popup screenshot and close the probe through its
 `close` command so shared templates and settings are restored.
+
+For an installed editor check through Autopilot, run
+`Test-E2E.ps1 -Installed -EditorRegression`. Only the disposable probe is
+compiled with `AUTOPILOT`; installed plugin packages are left untouched.
+When its log says `READY Autopilot editor regression`, attach to that test IDE,
+list its registered commands and call `RunEditorRegression` once. Repeat for
+each target as the runner advances. The scenario checks includes, Unicode,
+paragraphs, XML/Design switching with a pending draft, formatting in Remarks,
+acknowledged OTA writes and native Undo/Redo, then closes the IDE normally.

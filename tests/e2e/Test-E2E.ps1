@@ -1,4 +1,4 @@
-param([string]$PasDocSourceDirectory='', [switch]$SharedContextOnly,[switch]$LiveAIReview,[string]$LiveAIProfile='',[ValidateSet('both','preview','direct')][string]$RealAIMode='both',[string]$AIReplayResponse='',[ValidateRange(0,300000)][int]$AITimeoutMs=0,[switch]$RealAI,[switch]$AIOnly,[ValidateSet('','save','reload')][string]$MarkerAudit='', [string]$LargeProject='', [string]$LargeSource='', [string]$EvidenceDir = "$env:LOCALAPPDATA\XmlDocPlugin\E2E\$([guid]::NewGuid())",[switch]$SkipBuild,[switch]$Installed,[switch]$GroupOnly,[switch]$ThemesOnly,[switch]$DiagnosticsOnly,[switch]$ShutdownOpenPanels,[switch]$DelphiOnly,[switch]$ShowSplash,[ValidateRange(0,5000)][int]$BenchmarkModules=0,
+﻿param([switch]$EditorRegression,[string]$PasDocSourceDirectory='', [switch]$SharedContextOnly,[switch]$LiveAIReview,[string]$LiveAIProfile='',[ValidateSet('both','preview','direct')][string]$RealAIMode='both',[string]$AIReplayResponse='',[ValidateRange(0,300000)][int]$AITimeoutMs=0,[switch]$RealAI,[switch]$AIOnly,[ValidateSet('','save','reload')][string]$MarkerAudit='', [string]$LargeProject='', [string]$LargeSource='', [string]$EvidenceDir = "$env:LOCALAPPDATA\XmlDocPlugin\E2E\$([guid]::NewGuid())",[switch]$SkipBuild,[switch]$Installed,[switch]$GroupOnly,[switch]$ThemesOnly,[switch]$DiagnosticsOnly,[switch]$ShutdownOpenPanels,[switch]$DelphiOnly,[switch]$ShowSplash,[ValidateRange(0,5000)][int]$BenchmarkModules=0,
  [string]$BuildRoot="$env:LOCALAPPDATA\XmlDocPlugin\Improvements1",
  [string]$InstallRoot="$env:LOCALAPPDATA\Programs\XmlDocPlugin",
  [string]$InstalledDcpRoot="$env:LOCALAPPDATA\XmlDocPlugin\Installer\intermediate",
@@ -24,7 +24,7 @@ function Test-Export([string]$Output){
  if($LASTEXITCODE){throw "Export grouping or numeric filenames failed: $Output"}
 }
 $savedEnvironment=@{}
-foreach($name in 'XMLDOC_E2E_PASDOC','XMLDOC_E2E_SHARED_ONLY','XMLDOC_E2E_LIVE_PROFILE','XMLDOC_E2E_LIVE_REVIEW','XMLDOC_E2E_REAL_MODE','XMLDOC_E2E_AI_TIMEOUT','XMLDOC_E2E_REAL_AI','XMLDOC_AI_CONFIG','XMLDOC_E2E_AI_ONLY','XMLDOC_E2E_MARKER_PHASE','XMLDOC_DRAFT_DIR','XMLDOC_E2E_FIXTURE','XMLDOC_E2E_JS','XMLDOC_E2E_LOG','XMLDOC_E2E_VERSION','XMLDOC_E2E_GROUP_ONLY','XMLDOC_E2E_THEMES_ONLY','XMLDOC_E2E_DIAGNOSTICS_ONLY','XMLDOC_E2E_SHUTDOWN_OPEN_PANELS','XMLDOC_E2E_BENCHMARK_MODULES','XMLDOC_E2E_LARGE_PROJECT','XMLDOC_E2E_LARGE_SOURCE'){$savedEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
+foreach($name in 'XMLDOC_E2E_EDITOR_REGRESSION','XMLDOC_E2E_PASDOC','XMLDOC_E2E_SHARED_ONLY','XMLDOC_E2E_LIVE_PROFILE','XMLDOC_E2E_LIVE_REVIEW','XMLDOC_E2E_REAL_MODE','XMLDOC_E2E_AI_TIMEOUT','XMLDOC_E2E_REAL_AI','XMLDOC_AI_CONFIG','XMLDOC_E2E_AI_ONLY','XMLDOC_E2E_MARKER_PHASE','XMLDOC_DRAFT_DIR','XMLDOC_E2E_FIXTURE','XMLDOC_E2E_JS','XMLDOC_E2E_LOG','XMLDOC_E2E_VERSION','XMLDOC_E2E_GROUP_ONLY','XMLDOC_E2E_THEMES_ONLY','XMLDOC_E2E_DIAGNOSTICS_ONLY','XMLDOC_E2E_SHUTDOWN_OPEN_PANELS','XMLDOC_E2E_BENCHMARK_MODULES','XMLDOC_E2E_LARGE_PROJECT','XMLDOC_E2E_LARGE_SOURCE'){$savedEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $savedBounds=@{}
 $boundsKey=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\XmlDocPlugin\DocExplorer')
 try {foreach($name in 'Left','Top','Width','Height'){
@@ -32,6 +32,7 @@ try {foreach($name in 'Left','Top','Width','Height'){
 }} finally {if($boundsKey){$boundsKey.Dispose()}}
 Push-Location $repo
 try {
+ $env:XMLDOC_E2E_EDITOR_REGRESSION=if($EditorRegression){'1'}else{''}
  $env:XMLDOC_E2E_PASDOC=$PasDocSourceDirectory
  $env:XMLDOC_E2E_SHARED_ONLY=if($SharedContextOnly){'1'}else{''}
  $env:XMLDOC_E2E_LIVE_PROFILE=$LiveAIProfile
@@ -96,7 +97,8 @@ try {
   & cmd.exe /d /c "`"$rad\bin\rsvars.bat`" && msbuild `"$fixture\XmlDocE2E.dproj`" /t:Rebuild /p:Platform=$($t.Platform) /p:Config=Debug `"/p:XMLDOC_E2E_OUT=$fixtureBin`" /v:minimal" *> "$out\fixture-build.log"
   if($LASTEXITCODE){throw "Fixture build failed: $out\fixture-build.log"}
   & "$fixtureBin\XmlDocE2E.exe" *> "$out\fixture-run.log";if($LASTEXITCODE){throw 'Fixture runtime failed'}
-  & cmd.exe /d /c "`"$rad\bin\rsvars.bat`" && $($t.Compiler) -B --codepage:65001 -NSSystem;System.Win;Winapi;Vcl `"-U$dcp`" `"-LE$out`" `"-LN$out`" `"-N0$out`" `"$PSScriptRoot\WorkbenchProbe.dpk`"" *> "$out\probe-build.log"
+  $probeOptions=if($EditorRegression){'-DAUTOPILOT "-UD:\tools\delphi-autopilot\Source\Bridge"'}else{''}
+  & cmd.exe /d /c "`"$rad\bin\rsvars.bat`" && $($t.Compiler) $probeOptions -B --codepage:65001 -NSSystem;System.Win;Winapi;Vcl `"-U$dcp`" `"-LE$out`" `"-LN$out`" `"-N0$out`" `"$PSScriptRoot\WorkbenchProbe.dpk`"" *> "$out\probe-build.log"
   if($LASTEXITCODE){throw "Probe build failed: $out\probe-build.log"}
   $profile='XmlDocE2E'+[guid]::NewGuid().ToString('N');$profileRoot="HKCU:\Software\Embarcadero\$profile"
   reg copy "HKCU\Software\Embarcadero\BDS\$($t.Version)" "HKCU\Software\Embarcadero\$profile\$($t.Version)" /s /f | Out-Null

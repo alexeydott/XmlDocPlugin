@@ -2,7 +2,7 @@
 interface
 procedure Register;
 implementation
-uses System.TypInfo,XmlDoc.Plugin.OptionsPage,XmlDoc.Plugin.HelpInsight,XmlDoc.Plugin.Splash,XmlDoc.ParamDict,XmlDoc.AI.Transport,System.Win.ComObj,XmlDoc.SourceText,XmlDoc.Plugin.AIAssistant,XmlDoc.Plugin.AISettings,XmlDoc.AI.Contracts,XmlDoc.AI.Prompts,XmlDoc.AI.OpenAI,XmlDoc.Documentation,XmlDoc.Logger,XmlDoc.HelpGen.ThemeEngine,System.SyncObjs,System.RegularExpressions,XmlDoc.Plugin.ProjectDocumentation,XmlDoc.ProjectContext,System.Diagnostics,System.Hash,XmlDoc.Plugin.DeclarationContext,XmlDoc.I18n,System.SysUtils,System.StrUtils,System.Classes,System.IOUtils,System.JSON,Winapi.Windows,Winapi.Messages,Winapi.ActiveX,
+uses {$IFDEF AUTOPILOT}Autopilot.Bridge.Vcl,Autopilot.Bridge.Commands,{$ENDIF}System.TypInfo,XmlDoc.Plugin.OptionsPage,XmlDoc.Plugin.HelpInsight,XmlDoc.Plugin.Splash,XmlDoc.ParamDict,XmlDoc.AI.Transport,System.Win.ComObj,XmlDoc.SourceText,XmlDoc.Plugin.AIAssistant,XmlDoc.Plugin.AISettings,XmlDoc.AI.Contracts,XmlDoc.AI.Prompts,XmlDoc.AI.OpenAI,XmlDoc.Documentation,XmlDoc.Logger,XmlDoc.HelpGen.ThemeEngine,System.SyncObjs,System.RegularExpressions,XmlDoc.Plugin.ProjectDocumentation,XmlDoc.ProjectContext,System.Diagnostics,System.Hash,XmlDoc.Plugin.DeclarationContext,XmlDoc.I18n,System.SysUtils,System.StrUtils,System.Classes,System.IOUtils,System.JSON,Winapi.Windows,Winapi.Messages,Winapi.ActiveX,
  Vcl.Imaging.pngimage,Vcl.ComCtrls,Vcl.Samples.Spin,Vcl.Forms,Vcl.ActnList,Vcl.Menus,Vcl.Controls,Vcl.ExtCtrls,Vcl.Edge,WebView2,ToolsAPI,XmlDoc.Plugin.DocInspector,
  XmlDoc.Plugin.Localization,XmlDoc.Plugin.SettingsDialog,XmlDoc.Plugin.CoverageDialog,XmlDoc.Plugin.Browser,XmlDoc.Plugin.DocExplorer,XmlDoc.Plugin.EditSession,XmlDoc.Parser,XmlDoc.Consts,Vcl.StdCtrls,XmlDoc.Plugin.BatchGenDialog,Vcl.Graphics,XmlDoc.ShortcutValidation,XmlDoc.Plugin.Settings,XmlDoc.Plugin.AboutDialog,XmlDoc.Plugin.Utils;
 type TAIScreenshot=class(TInterfacedObject,ICoreWebView2CapturePreviewCompletedHandler)
@@ -360,7 +360,47 @@ begin
   end;
   Action:=Json.GetValue<string>('action','');
   try
-   if Action='showcase-open' then begin
+   if Action='editor-regression-setup' then begin
+    SampleFile:=TPath.Combine(Root,'Units\Workbench.ParserRanges.pas');
+    TFile.WriteAllText(TPath.Combine(Root,'Units\Workbench.ParserBody.inc'),'Value := Value + 1; // '+#$4E2D+#$6587,TEncoding.UTF8);
+    var RangeSource:='unit Workbench.ParserRanges;'+#13#10+'interface'+#13#10+
+     'type TRangeExample=class public'+#13#10+'/// <summary>Unicode '+#$041F+#$0440+#$0438+#$043C+#$0435+#$0440+' '+#$4E2D+#$6587+' '+#$D83D+#$DE00+'</summary>'+#13#10+
+     '/// <param name="Value">Input value.</param>'+#13#10+
+     'procedure Run(Value:Integer);'+#13#10+'end;'+#13#10+'implementation'+#13#10+
+     'procedure TRangeExample.Run(Value:Integer);'+#13#10+'begin'+#13#10+'{$I Workbench.ParserBody.inc}'+#13#10+'end;'+#13#10+'end.';
+    TFile.WriteAllText(SampleFile,RangeSource,TEncoding.UTF8);
+    GetActiveProject.AddFile(SampleFile,True);
+    var Parser:=TDocParser.Create;
+    try
+     Parser.ParseSource(RangeSource,SampleFile);var Found:=False;
+     for var E in Parser.GetAllElements do if (E.Name='Run') and (E.SourceSection='interface') then begin
+      var Code,Reason:string;AssertTrue(Parser.MethodSource(E,Code,Reason),Reason);
+      AssertTrue(Code.Contains('{$I Workbench.ParserBody.inc}'),'Include directive lost');
+      AssertTrue(E.ExistingDocXml.Contains(#$4E2D+#$6587),'Unicode documentation lost');Found:=True;
+     end;
+     AssertTrue(Found,'Include method missing');
+    finally Parser.Free;end;
+    Select(SampleFile,'Run','Integer');Initial:=EditorSource(SourceEditorForFile(SampleFile));
+    Inspector.SetFocus;Browser.SetFocus;
+    Log('PASS installed parser include and Unicode');
+    Browser.ExecuteScript('window.__editorRegressionReady=true;');
+   end
+   else if Action='editor-regression-baseline' then begin
+    Initial:=EditorSource(SourceEditorForFile(SampleFile));Browser.ExecuteScript('window.__editorRegressionBaseline=true;');
+   end
+   else if Action='editor-regression-written' then begin
+    AfterWrite:=EditorSource(SourceEditorForFile(SampleFile));
+    AssertTrue(AfterWrite.Contains('Editor regression final'),'Documentation did not reach OTA');
+    AssertTrue(AfterWrite.Contains('{$I Workbench.ParserBody.inc}'),'Edit changed method body');
+    Log('PASS editor regression OTA write');Browser.ExecuteScript('window.__editorRegressionWritten=true;');
+   end
+   else if Action='editor-regression-undo' then begin
+    Supports(SourceEditorForFile(SampleFile),IOTAEditBuffer,EditBuffer);
+    EditBuffer.Undo;AssertTrue(EditorSource(EditBuffer)=Initial,'Regression Undo mismatch');
+    EditBuffer.Redo;AssertTrue(EditorSource(EditBuffer)=AfterWrite,'Regression Redo mismatch');
+    Log('PASS editor regression native Undo/Redo');Browser.ExecuteScript('window.__editorRegressionUndo=true;');
+   end
+   else if Action='showcase-open' then begin
     PrefixSettingsSaved:=True;OriginalPrefixSettings:=TPluginSettings.Instance.Global;
     var Settings:=OriginalPrefixSettings;Settings.General.Language:='en';TPluginSettings.Instance.Global:=Settings;TI18n.Instance.SetLanguage('en');
     SampleFile:=TPath.Combine(Root,'Documentation.Sample.pas');TFile.Copy(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),'..\fixtures\DocumentationShowcase\Documentation.Sample.pas'),SampleFile,True);
@@ -1474,6 +1514,18 @@ begin
     (BorlandIDEServices as IOTAActionServices).OpenFile(SecondFile);SecondInitial:=EditorSource(SourceEditorForFile(SecondFile));
     Select(SampleFile,'Run','string');Initial:=EditorSource(SourceEditorForFile(SampleFile));Log('Resource map: '+Browser.ResourceStatus);AssertTrue(Initial.Contains('Пример'),'Unicode was lost while reading the editor buffer');Inc(Step);end;
   3:begin
+   {$IFDEF AUTOPILOT}
+   if GetEnvironmentVariable('XMLDOC_E2E_EDITOR_REGRESSION')='1' then begin
+    Autopilot.Bridge.Vcl.StartBridge;
+    RegisterAutopilotCommand('RunEditorRegression','Runs the installed editor regression scenario on the disposable XmlDocE2E project.',
+     function(Args:TJSONObject):TJSONValue begin
+      Inspector.Show;Inspector.SetFocus;Browser.SetFocus;
+      Browser.ExecuteScript(TFile.ReadAllText(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),'EditorRegressionProbe.js'),TEncoding.UTF8));
+      Result:=TJSONObject.Create.AddPair('started',TJSONBool.Create(True));
+     end);
+    Log('READY Autopilot editor regression');Inc(Step);Exit;
+   end;
+   {$ENDIF}
    if GetEnvironmentVariable('XMLDOC_E2E_SHOWCASE')='1' then begin Browser.ExecuteScript(TFile.ReadAllText(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),'ShowcaseProbe.js'),TEncoding.UTF8));Inc(Step);Exit;end;
    if GetEnvironmentVariable('XMLDOC_E2E_PASDOC')<>'' then begin Browser.ExecuteScript(TFile.ReadAllText(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),'PasDocProbe.js'),TEncoding.UTF8));Inc(Step);Exit;end;
    if GetEnvironmentVariable('XMLDOC_E2E_AI_ONLY')='1' then begin Browser.ExecuteScript('window.__sharedOnly='+LowerCase(BoolToStr(GetEnvironmentVariable('XMLDOC_E2E_SHARED_ONLY')='1',True))+';'+TFile.ReadAllText(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),'SharedContextProbe.js'),TEncoding.UTF8));Browser.ExecuteScript(TFile.ReadAllText(TPath.Combine(ExtractFilePath(GetEnvironmentVariable('XMLDOC_E2E_JS')),IfThen(GetEnvironmentVariable('XMLDOC_E2E_REAL_AI')='1',IfThen(GetEnvironmentVariable('XMLDOC_E2E_LIVE_REVIEW')='1','LiveReviewProbe.js','RealAIAssistantProbe.js'),'AIAssistantProbe.js')),TEncoding.UTF8));Inc(Step);Exit;end;
@@ -1512,6 +1564,10 @@ procedure Register;
 begin if Assigned(Probe) then Exit;Probe:=TProbe.Create(nil);Probe.Timer:=TTimer.Create(nil);Probe.Timer.Interval:=2500;Probe.Timer.OnTimer:=Probe.Tick;end;
 initialization
 finalization
+ {$IFDEF AUTOPILOT}
+ UnregisterAutopilotCommand('RunEditorRegression');
+ Autopilot.Bridge.Vcl.StopBridge;
+ {$ENDIF}
  Log('Finalizing probe');
  if Probe<>nil then begin
   Log('Finalizing probe timer');FreeAndNil(Probe.Timer);
